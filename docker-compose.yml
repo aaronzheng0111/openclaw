@@ -2,6 +2,10 @@ services:
   openclaw-gateway:
     image: ${OPENCLAW_IMAGE:-openclaw:local}
     network_mode: bridge
+    # Needed for Docker Desktop on macOS: the Docker socket is often owned by your
+    # host user and not group-writable (e.g. `srwxr-xr-x ... <uid> <gid> docker.sock`).
+    # Running as the host uid/gid allows sandbox Docker access without chmod'ing the socket.
+    user: "${OPENCLAW_UID:-1000}:${OPENCLAW_GID:-1000}"
     environment:
       HOME: /home/node
       TERM: xterm-256color
@@ -18,9 +22,14 @@ services:
       ## Host path: Linux default /var/run/docker.sock; macOS Docker Desktop often ~/.docker/run/docker.sock.
       ## DOCKER_GID: use the socket's *numeric group* inside the container (`docker compose exec … ls -n /var/run/docker.sock`).
       ## Docker Desktop for Mac often shows root:root → set DOCKER_GID=0. Linux usually root:docker → id of `docker` group.
+      ## If the socket is not group-writable (common on macOS), also set:
+      ##   OPENCLAW_UID=$(id -u)
+      ##   OPENCLAW_GID=$(id -g)
       - ${OPENCLAW_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
     group_add:
-      - "${DOCKER_GID:-999}"
+      # Docker Desktop typically exposes the socket as root:root (gid 0) inside containers.
+      # Linux hosts usually need this set to the numeric gid of the `docker` group.
+      - "${DOCKER_GID:-0}"
     ports:
       - "${OPENCLAW_GATEWAY_PORT:-18789}:18789"
       - "${OPENCLAW_BRIDGE_PORT:-18790}:18790"
@@ -52,6 +61,7 @@ services:
   openclaw-cli:
     image: ${OPENCLAW_IMAGE:-openclaw:local}
     network_mode: "service:openclaw-gateway"
+    user: "${OPENCLAW_UID:-1000}:${OPENCLAW_GID:-1000}"
     cap_drop:
       - NET_RAW
       - NET_ADMIN
@@ -72,7 +82,7 @@ services:
       - ${OPENCLAW_WORKSPACE_DIR}:/home/node/.openclaw/workspace
       - ${OPENCLAW_DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
     group_add:
-      - "${DOCKER_GID:-999}"
+      - "${DOCKER_GID:-0}"
     stdin_open: true
     tty: true
     init: true
